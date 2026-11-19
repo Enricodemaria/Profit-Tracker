@@ -1114,7 +1114,7 @@
         <h2><span class="dot"></span>Totali mensili</h2>
         <select id="mt-year" data-testid="mt-year" style="max-width:120px"></select>
       </div>
-      <p class="sub">Profitto per mese, diviso nelle 3 macro-categorie.</p>
+      <p class="sub">Profitto per mese, diviso per categoria. Gli abbonamenti sono un costo a parte: entrano nel Totale ma non nel Matched Betting.</p>
       <table id="monthly-table" data-testid="monthly-table"></table>
     </div>
 
@@ -2174,6 +2174,9 @@
     save();runRecurring();renderRecurring();renderMoves();
   });
   // movimento matched con puntata e quota ancora senza esito (saldo finale vuoto)
+  // gli abbonamenti sono un costo a parte: fuori dal Matched Betting, contati solo nel totale e nella loro colonna mensile
+  const isAbb=m=>String(m.type||'').trim().toLowerCase()==='abbonamento';
+  const isMB=m=>m.type!=='Maggiorate'&&m.type!=='Rimborso Slot'&&!isAbb(m);
   const betPending=m=>m.type!=='Maggiorate'&&m.type!=='Rimborso Slot'&&m.result===null&&numParse(m.quota)>0&&numParse(m.stake)>0;
   const profitOf=m=>{
     if(m.type==='Maggiorate'&&!m.result)return 0;
@@ -4607,7 +4610,7 @@
   $('r-preset').addEventListener('change',()=>{localStorage.setItem('tk_sum_period',val('r-preset'));renderSummary();});
 
   // ---- statino da condividere: immagine JPG (1080×1350) con periodo e categorie scelti nella finestra ----
-  const SH_CATS=[['mb','Matched Betting','#45b393',m=>m.type!=='Maggiorate'&&m.type!=='Rimborso Slot'],['mg','Maggiorate','#dfa94f',m=>m.type==='Maggiorate'],['rs','Rimborso Slot','#9b8ad4',m=>m.type==='Rimborso Slot']];
+  const SH_CATS=[['mb','Matched Betting','#45b393',m=>isMB(m)],['mg','Maggiorate','#dfa94f',m=>m.type==='Maggiorate'],['rs','Rimborso Slot','#9b8ad4',m=>m.type==='Rimborso Slot']];
   function shareOpts(){
     const per=val('sh-per');
     const rng=per==='custom'?((val('sh-from')||val('sh-to'))?{from:val('sh-from')||'0000-00-00',to:val('sh-to')||'9999-99-99',custom:true}:null):presetRange(per);
@@ -4691,7 +4694,7 @@
     const rRange=presetRange(rPer),inPer=m=>!rRange||((m.date||'')>=rRange.from&&(m.date||'')<=rRange.to);
     const pm=moves.filter(inPer);
     const cTot=pm.reduce((s,m)=>s+profitOf(m),0);
-    const cMB=pm.filter(m=>m.type!=='Maggiorate'&&m.type!=='Rimborso Slot').reduce((s,m)=>s+profitOf(m),0);
+    const cMB=pm.filter(isMB).reduce((s,m)=>s+profitOf(m),0);
     const cMagg=pm.filter(m=>m.type==='Maggiorate').reduce((s,m)=>s+profitOf(m),0);
     const cRS=pm.filter(m=>m.type==='Rimborso Slot').reduce((s,m)=>s+profitOf(m),0);
     $('r-period-note').textContent=rRange?(rRange.from===rRange.to?fmtDateIt(rRange.from):`dal ${fmtDateIt(rRange.from)} al ${fmtDateIt(rRange.to)}`)+` · ${pm.length} movimenti`:'';
@@ -4699,7 +4702,7 @@
     const now=new Date();
     const curYear=String(now.getFullYear());
     const curYM=curYear+'-'+String(now.getMonth()+1).padStart(2,'0');
-    const totMB=moves.filter(m=>m.type!=='Maggiorate'&&m.type!=='Rimborso Slot').reduce((s,m)=>s+profitOf(m),0);
+    const totMB=moves.filter(isMB).reduce((s,m)=>s+profitOf(m),0);
     const totMagg=moves.filter(m=>m.type==='Maggiorate').reduce((s,m)=>s+profitOf(m),0);
     const totRS=moves.filter(m=>m.type==='Rimborso Slot').reduce((s,m)=>s+profitOf(m),0);
     const rt=$('r-total');rt.textContent=fmt(cTot);rt.className='big '+(cTot>=0?'pos':'neg');
@@ -4711,12 +4714,13 @@
     // tabella mensile principale: Totale / Matched Betting / Maggiorate / Rimborso Slot
     const monthsSet=[...new Set(moves.map(m=>(m.date||'').slice(0,7)).filter(Boolean))].sort();
     const grid={};
-    monthsSet.forEach(mo=>{grid[mo]={mb:0,magg:0,rs:0};});
+    monthsSet.forEach(mo=>{grid[mo]={mb:0,magg:0,rs:0,ab:0};});
     moves.forEach(m=>{
       const mo=(m.date||'').slice(0,7);if(!mo)return;
       const p=profitOf(m);
       if(m.type==='Maggiorate')grid[mo].magg+=p;
       else if(m.type==='Rimborso Slot')grid[mo].rs+=p;
+      else if(isAbb(m))grid[mo].ab+=p;
       else grid[mo].mb+=p;
     });
     const mlabel=mo=>{const [y,mm]=mo.split('-');return MONTHS[+mm-1]+' '+y;};
@@ -4728,28 +4732,29 @@
       el.onchange=e=>{selYear=e.target.value;renderSummary();};});
     const yMonths=monthsSet.filter(mo=>mo.startsWith(selYear));
     const mkCell=v=>`<td class="num ${v>=0?'pos':'neg'}">${v?fmt(v):'–'}</td>`;
-    let th=`<thead><tr><th>Mese</th><th class="num">Totale</th><th class="num">Matched Betting</th><th class="num">Maggiorate</th><th class="num">Rimborso Slot</th></tr></thead>`;
-    let colMB=0,colMagg=0,colRS=0,yTot=0,body='';
+    let th=`<thead><tr><th>Mese</th><th class="num">Totale</th><th class="num">Matched Betting</th><th class="num">Maggiorate</th><th class="num">Rimborso Slot</th><th class="num">Abbonamenti</th></tr></thead>`;
+    let colMB=0,colMagg=0,colRS=0,colAB=0,yTot=0,body='';
     yMonths.forEach(mo=>{
-      const g=grid[mo];const rowTot=g.mb+g.magg+g.rs;
-      colMB+=g.mb;colMagg+=g.magg;colRS+=g.rs;yTot+=rowTot;
-      body+=`<tr><td>${mlabel(mo)}</td>${mkCell(rowTot)}${mkCell(g.mb)}${mkCell(g.magg)}${mkCell(g.rs)}</tr>`;
+      const g=grid[mo];const rowTot=g.mb+g.magg+g.rs+g.ab;
+      colMB+=g.mb;colMagg+=g.magg;colRS+=g.rs;colAB+=g.ab;yTot+=rowTot;
+      body+=`<tr><td>${mlabel(mo)}</td>${mkCell(rowTot)}${mkCell(g.mb)}${mkCell(g.magg)}${mkCell(g.rs)}${mkCell(g.ab)}</tr>`;
     });
-    let colMBg=0,colMaggg=0,colRSg=0;
-    monthsSet.forEach(mo=>{colMBg+=grid[mo].mb;colMaggg+=grid[mo].magg;colRSg+=grid[mo].rs;});
-    const footY=`<tr style="font-weight:700"><td>Totale ${selYear}</td>${mkCell(yTot)}${mkCell(colMB)}${mkCell(colMagg)}${mkCell(colRS)}</tr>`;
-    const footG=`<tr style="font-weight:700"><td style="color:var(--green)">Grand Totale</td>${mkCell(tot)}${mkCell(colMBg)}${mkCell(colMaggg)}${mkCell(colRSg)}</tr>`;
-    $('monthly-table').innerHTML=th+'<tbody>'+(yMonths.length?body:`<tr><td colspan="5"><span class="note">Nessun dato per ${selYear}.</span></td></tr>`)+footY+footG+'</tbody>';
+    let colMBg=0,colMaggg=0,colRSg=0,colABg=0;
+    monthsSet.forEach(mo=>{colMBg+=grid[mo].mb;colMaggg+=grid[mo].magg;colRSg+=grid[mo].rs;colABg+=grid[mo].ab;});
+    const footY=`<tr style="font-weight:700"><td>Totale ${selYear}</td>${mkCell(yTot)}${mkCell(colMB)}${mkCell(colMagg)}${mkCell(colRS)}${mkCell(colAB)}</tr>`;
+    const footG=`<tr style="font-weight:700"><td style="color:var(--green)">Grand Totale</td>${mkCell(tot)}${mkCell(colMBg)}${mkCell(colMaggg)}${mkCell(colRSg)}${mkCell(colABg)}</tr>`;
+    $('monthly-table').innerHTML=th+'<tbody>'+(yMonths.length?body:`<tr><td colspan="6"><span class="note">Nessun dato per ${selYear}.</span></td></tr>`)+footY+footG+'</tbody>';
 
     // tabella di dettaglio: spacchetta "Matched Betting" nelle sue tipologie (Maggiorate e Rimborso Slot escluse, hanno già la loro colonna sopra)
-    const detailTipos=tipos.filter(t=>t!=='Maggiorate');
+    const detailTipos=tipos.filter(t=>t!=='Maggiorate'&&t!=='Rimborso Slot'&&String(t).trim().toLowerCase()!=='abbonamento');
     const REF_COLS=[];
     const gridD={},gridDI={};
     monthsSet.forEach(mo=>{gridD[mo]={};detailTipos.forEach(t=>gridD[mo][t]=0);gridDI[mo]={};REF_COLS.forEach(c=>gridDI[mo][c]=0);});
     moves.forEach(m=>{
-      if(m.type==='Maggiorate'||m.type==='Rimborso Slot')return;
+      if(!isMB(m))return;
       const mo=(m.date||'').slice(0,7);if(!mo)return;
       const t=detailTipos.includes(m.type)?m.type:'Altro';
+      if(gridD[mo][t]===undefined)return;
       gridD[mo][t]+=profitOf(m);
       if(REF_COLS.includes(m.info))gridDI[mo][m.info]+=profitOf(m);
     });
