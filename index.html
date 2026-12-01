@@ -2146,14 +2146,30 @@
   function runRecurring(){
     const today=new Date().toISOString().slice(0,10);
     let changed=false;
+    // codice fisso per periodico+data: se due dispositivi generano lo stesso addebito, è lo stesso movimento
+    // (la sincronizzazione lo unisce invece di duplicarlo)
+    const have=new Set(moves.map(m=>m.uid));
     recurring.forEach(r=>{
       let guard=0;
+      const rid=String(r.uid||((r.desc||'')+'|'+r.amount+'|'+r.book+'|'+r.type)).replace(/[^A-Za-z0-9_.\-]/g,'_').slice(0,60);
       while(r.next&&r.next<=today&&guard<120){
-        moves.unshift({uid:uid(),date:r.next,book:r.book,pid:'',type:r.type,game:r.game,info:'',start:'0',reload:'0',end:String(r.amount),bonus:'0',notes:(r.desc?r.desc+' ':'')+'(automatico)'});
+        const id='rec_'+rid+'_'+r.next;
+        if(!have.has(id)){moves.unshift({uid:id,date:r.next,book:r.book,pid:'',type:r.type,game:r.game,info:'',start:'0',reload:'0',end:String(r.amount),bonus:'0',notes:(r.desc?r.desc+' ':'')+'(automatico)'});have.add(id);}
         r.next=advanceDate(r.next,r.freq);
         changed=true;guard++;
       }
     });
+    // doppioni già creati dai dispositivi prima di questa correzione: stesso addebito automatico, stessa data → ne tengo uno
+    const seen=new Map(),drop=new Set();
+    moves.forEach(m=>{if(!/\(automatico\)\s*$/.test(m.notes||''))return;
+      const k=[m.date,m.notes,String(m.end),m.book,m.type,m.pid||''].join('|');
+      if(!seen.has(k)){seen.set(k,m);return;}
+      const keep=seen.get(k);
+      // scelta uguale su tutti i dispositivi (altrimenti ognuno potrebbe cancellare la copia tenuta dall'altro):
+      // prima quello col codice fisso, poi il codice più basso in ordine alfabetico
+      const rank=x=>(String(x.uid).startsWith('rec_')?'0':'1')+String(x.uid);
+      if(rank(m)<rank(keep)){drop.add(keep.uid);seen.set(k,m);}else drop.add(m.uid);});
+    if(drop.size){moves=moves.filter(m=>!drop.has(m.uid));changed=true;}
     if(changed)save();
   }
   const FREQ_LABEL={monthly:'Mensile',weekly:'Settimanale',yearly:'Annuale'};
