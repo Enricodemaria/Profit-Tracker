@@ -2831,8 +2831,11 @@
     $('f-bonus').value=m?m.bonus??'':'';
     $('f-stake').value=m?m.stake??'':'';$('f-quota').value=m?m.quota??'':'';
     $('f-notes').value=m?m.notes||'':'';
+    clearSugg($('f-start'));if(!m)suggestStartInto($('f-start'),val('f-id'),val('f-book'));
     $('modal-single').classList.remove('hidden');
   }
+  ['f-id','f-book'].forEach(id=>$(id).addEventListener('change',()=>{if(!editUid)suggestStartInto($('f-start'),val('f-id'),val('f-book'));}));
+  $('f-start').addEventListener('input',()=>clearSugg($('f-start')));
   $('btnSingle').addEventListener('click',()=>openSingle(null));
   let resumingDraftId=null;
   $('single-pause').addEventListener('click',()=>{
@@ -2873,6 +2876,10 @@
       `<td style="text-align:center"><button class="btn ghost" data-testid="bt-rm-${k}" style="padding:4px 10px" title="Rimuovi riga">✕</button></td>`;
     tb.appendChild(tr);
     tr.querySelector('button').addEventListener('click',()=>{tr.remove();batchEmptyCheck();updateBatchTotal();});
+    const st=$('bt-start-'+k),sug=()=>suggestStartInto(st,$('bt-id-'+k).value,$('bt-book-'+k).value);
+    st.addEventListener('input',()=>clearSugg(st));
+    ['bt-id-','bt-book-'].forEach(pfx=>$(pfx+k).addEventListener('change',()=>{sug();updateBatchTotal();}));
+    if(!p.start)sug();
     return tr;
   }
   function batchEmptyCheck(){
@@ -2882,6 +2889,7 @@
     let tot=0;
     [...$('batch-rows').querySelectorAll('tr')].forEach(tr=>{
       const k=tr.dataset.k;
+      if($('bt-start-'+k).dataset.sugg!==undefined&&$('bt-end-'+k).value===''&&$('bt-reload-'+k).value===''&&$('bt-bonus-'+k).value==='')return; // solo saldo proposto
       const s=numParse($('bt-start-'+k).value)||0,r=numParse($('bt-reload-'+k).value)||0,e=numParse($('bt-end-'+k).value)||0,b=numParse($('bt-bonus-'+k).value)||0;
       tot+=e-s-r+b;
     });
@@ -2912,10 +2920,13 @@
 
   let rsSeq=0;
   // ultimo saldo finale noto per ID+book (Rimborso Slot o "+ Bonus", il più recente per data; a pari data l'ultimo inserito)
-  function rsLastEnd(pid,book){
+  // ultimo saldo finale noto per ID+book: conto unico, quindi vale qualunque movimento con i saldi
+  // (matched o Rimborso Slot, compresi i "+ Bonus"); le maggiorate non hanno saldi e restano fuori
+  function rsLastEnd(pid,book,excludeUid){
     let best=null,bestKey='';
+    if(!pid||!book)return null;
     moves.forEach((m,i)=>{
-      if(m.type!=='Rimborso Slot'||m.pid!==pid||m.book!==book)return;
+      if(m.type==='Maggiorate'||m.pid!==pid||m.book!==book||m.uid===excludeUid)return;
       const e=m.rsKind==='bonus'?(m.rbMon&&m.rbMon.end):m.end;
       if(e===undefined||e===null||String(e).trim()===''||isNaN(numParse(e)))return;
       const key=(m.date||'')+'|'+String(1e7-i).padStart(8,'0');
@@ -2923,6 +2934,14 @@
     });
     return best;
   }
+  function suggestStartInto(inp,pid,book,excludeUid){
+    if(!inp)return;
+    if(inp.value.trim()!==''&&inp.dataset.sugg===undefined)return; // scritto da te: non lo tocco
+    const last=rsLastEnd(pid,book,excludeUid);
+    if(last===null){inp.value='';delete inp.dataset.sugg;inp.classList.remove('rs-sugg');inp.title='';return;}
+    inp.value=last;inp.dataset.sugg=last;inp.classList.add('rs-sugg');inp.title='Ultimo saldo finale di questa ID su questo book: proposto come saldo iniziale';
+  }
+  function clearSugg(inp){delete inp.dataset.sugg;inp.classList.remove('rs-sugg');inp.title='';}
   function rsSuggestStart(k){
     const inp=$('rt-start-'+k);if(!inp)return;
     const last=rsLastEnd(($('rt-id-'+k)||{}).value,($('rt-book-'+k)||{}).value);
@@ -3348,7 +3367,7 @@
     [...$('batch-rows').querySelectorAll('tr')].forEach(tr=>{
       const k=tr.dataset.k;
       const s=$('bt-start-'+k).value,r=$('bt-reload-'+k).value,e=$('bt-end-'+k).value,b=$('bt-bonus-'+k).value;
-      if(s===''&&r===''&&e===''&&b==='')return;
+      if(r===''&&e===''&&b===''&&(s===''||$('bt-start-'+k).dataset.sugg!==undefined))return; // vuota o solo saldo proposto: ID non giocata
       moves.unshift({uid:uid(),pid:$('bt-id-'+k).value,book:$('bt-book-'+k).value,start:s,reload:r,end:e,bonus:b,...common});added++;
     });
     if(resumingBatchDraftId){drafts=drafts.filter(d=>d.id!==resumingBatchDraftId);resumingBatchDraftId=null;renderDraftsBadge();}
