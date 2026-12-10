@@ -2831,11 +2831,8 @@
     $('f-bonus').value=m?m.bonus??'':'';
     $('f-stake').value=m?m.stake??'':'';$('f-quota').value=m?m.quota??'':'';
     $('f-notes').value=m?m.notes||'':'';
-    clearSugg($('f-start'));if(!m)suggestStartInto($('f-start'),val('f-id'),val('f-book'));
     $('modal-single').classList.remove('hidden');
   }
-  ['f-id','f-book'].forEach(id=>$(id).addEventListener('change',()=>{if(!editUid)suggestStartInto($('f-start'),val('f-id'),val('f-book'));}));
-  $('f-start').addEventListener('input',()=>clearSugg($('f-start')));
   $('btnSingle').addEventListener('click',()=>openSingle(null));
   let resumingDraftId=null;
   $('single-pause').addEventListener('click',()=>{
@@ -2876,10 +2873,6 @@
       `<td style="text-align:center"><button class="btn ghost" data-testid="bt-rm-${k}" style="padding:4px 10px" title="Rimuovi riga">✕</button></td>`;
     tb.appendChild(tr);
     tr.querySelector('button').addEventListener('click',()=>{tr.remove();batchEmptyCheck();updateBatchTotal();});
-    const st=$('bt-start-'+k),sug=()=>suggestStartInto(st,$('bt-id-'+k).value,$('bt-book-'+k).value);
-    st.addEventListener('input',()=>clearSugg(st));
-    ['bt-id-','bt-book-'].forEach(pfx=>$(pfx+k).addEventListener('change',()=>{sug();updateBatchTotal();}));
-    if(!p.start)sug();
     return tr;
   }
   function batchEmptyCheck(){
